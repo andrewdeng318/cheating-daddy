@@ -237,6 +237,25 @@ function setupStorageIpcHandlers() {
         }
     });
 
+    ipcMain.handle('drive-sync:get-status', async () => {
+        try {
+            return { success: true, data: storage.getDriveSyncStatus() };
+        } catch (error) {
+            console.error('Error getting Drive sync status:', error);
+            return { success: false, error: error.message };
+        }
+    });
+
+    ipcMain.handle('drive-sync:sync-all', async () => {
+        try {
+            const result = storage.syncAllSessionsToDrive();
+            return { success: result.synced, data: result, error: result.synced ? undefined : result.reason };
+        } catch (error) {
+            console.error('Error syncing sessions to Drive:', error);
+            return { success: false, error: error.message };
+        }
+    });
+
     // ============ LIMITS ============
     ipcMain.handle('storage:get-today-limits', async () => {
         try {

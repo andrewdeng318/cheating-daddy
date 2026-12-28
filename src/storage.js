@@ -1,6 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
+const driveSync = require('./utils/drive-sync');
 
 const CONFIG_VERSION = 1;
 
@@ -34,6 +35,8 @@ const DEFAULT_PREFERENCES = {
     googleSearchEnabled: false,
     localLlmModel: 'unsloth/Qwen3.5-4B-GGUF:Q4_K_M',
     whisperModel: 'tiny.en',
+    googleDriveSyncEnabled: false,
+    googleDriveSyncDir: '',
 };
 
 const DEFAULT_KEYBINDS = null; // null means use system defaults
@@ -227,13 +230,21 @@ function getPreferences() {
 function setPreferences(preferences) {
     const current = getPreferences();
     const updated = { ...current, ...preferences };
-    return writeJsonFile(getPreferencesPath(), updated);
+    const ok = writeJsonFile(getPreferencesPath(), updated);
+    if (ok && Object.keys(preferences || {}).some(driveSync.shouldSyncContextKey)) {
+        driveSync.syncContext(updated);
+    }
+    return ok;
 }
 
 function updatePreference(key, value) {
     const preferences = getPreferences();
     preferences[key] = value;
-    return writeJsonFile(getPreferencesPath(), preferences);
+    const ok = writeJsonFile(getPreferencesPath(), preferences);
+    if (ok && driveSync.shouldSyncContextKey(key)) {
+        driveSync.syncContext(preferences);
+    }
+    return ok;
 }
 
 // ============ KEYBINDS ============
@@ -411,7 +422,11 @@ function saveSession(sessionId, data) {
         conversationHistory: data.conversationHistory || existingSession?.conversationHistory || [],
         screenAnalysisHistory: data.screenAnalysisHistory || existingSession?.screenAnalysisHistory || [],
     };
-    return writeJsonFile(sessionPath, sessionData);
+    const ok = writeJsonFile(sessionPath, sessionData);
+    if (ok) {
+        driveSync.syncSession(sessionData, getPreferences());
+    }
+    return ok;
 }
 
 function getSession(sessionId) {
@@ -496,6 +511,17 @@ function clearAllData() {
     return true;
 }
 
+function getDriveSyncStatus() {
+    return driveSync.getDriveSyncStatus(getPreferences());
+}
+
+function syncAllSessionsToDrive() {
+    const sessions = getAllSessions()
+        .map(item => getSession(item.sessionId))
+        .filter(Boolean);
+    return driveSync.syncAll(sessions, getPreferences());
+}
+
 module.exports = {
     // Initialization
     initializeStorage,
@@ -538,6 +564,10 @@ module.exports = {
     getAllSessions,
     deleteSession,
     deleteAllSessions,
+
+    // Google Drive sync
+    getDriveSyncStatus,
+    syncAllSessionsToDrive,
 
     // Clear all
     clearAllData,
